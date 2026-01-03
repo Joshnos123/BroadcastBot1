@@ -6,13 +6,15 @@ This file contains project-specific configuration and preferences for Claude Cod
 
 ## PROJECT INFORMATION
 
-- **Working Directory:** `/Users/{user}/Documents/GitHub/eliza`
+- **Working Directory:** `/home/user/BroadcastBot1`
 - **Git Repository:** Yes
 - **Main Branch:** `develop`
+- **Current Version:** `1.7.1-alpha.3`
 - **Project Type:** TypeScript Monorepo
-- **Package Manager:** `bun` (CRITICAL: Never use npm or pnpm)
+- **Package Manager:** `bun@1.3.4` (CRITICAL: Never use npm or pnpm)
 - **Node Version:** 23.3.0
-- **Monorepo Tools:** Turbo, Lerna
+- **Monorepo Tools:** Turbo 2.6.3, Lerna 9.0.3
+- **TypeScript Version:** 5.9.3
 
 ---
 
@@ -24,24 +26,27 @@ ElizaOS is organized as a monorepo with the following key packages:
 
 - **`packages/core`** - `@elizaos/core` - Foundation runtime, types, agents, and database
 - **`packages/cli`** - `@elizaos/cli` - Command-line interface and agent runtime
-- **`packages/client`** - Frontend React GUI that displays through the CLI
-- **`packages/app`** - Tauri-based desktop/mobile application
-- **`packages/server`** - Server components and API
-- **`packages/api-client`** - `@elizaos/api-client` - Type-safe API client for ElizaOS server
+- **`packages/client`** - Frontend React GUI (React 19, Vite, Tailwind CSS)
+- **`packages/app`** - Tauri 2.6-based desktop/mobile application
+- **`packages/server`** - Express.js backend server with WebSocket support
 
 ### Plugin & Template Packages
 
-- **`packages/plugin-bootstrap`** - Default event handlers, actions, and providers
-- **`packages/plugin-sql`** - DatabaseAdapter for Postgres and PGLite
+- **`packages/plugin-bootstrap`** - Default event handlers, actions, and providers (REQUIRED)
+- **`packages/plugin-sql`** - DatabaseAdapter for Postgres and PGLite with Drizzle ORM
 - **`packages/plugin-starter`** - Template for creating new plugins
+- **`packages/plugin-dummy-services`** - Mock services for testing
+- **`packages/plugin-quick-starter`** - Pre-configured quick start plugin
 - **`packages/project-starter`** - Template for new projects
 - **`packages/project-tee-starter`** - TEE (Trusted Execution Environment) project template
 
-### Development & Documentation
+### Utility & Infrastructure Packages
 
-- **`packages/autodoc`** - Documentation generation tools
-- **`packages/docs`** - Official documentation (Docusaurus)
-- **`packages/create-eliza`** - Project scaffolding tool
+- **`packages/api-client`** - `@elizaos/api-client` - Type-safe API client for ElizaOS server
+- **`packages/config`** - `@elizaos/config` - Shared configuration utilities and TypeScript configs
+- **`packages/service-interfaces`** - `@elizaos/service-interfaces` - Service interface definitions
+- **`packages/test-utils`** - `@elizaos/test-utils` - Shared testing utilities
+- **`packages/elizaos`** - `@elizaos/elizaos` - Wrapper/alias package
 
 ---
 
@@ -401,9 +406,56 @@ handler: async (runtime, message, state, options, callback): Promise<ActionResul
 
 ### Database Architecture
 
-- **ORM:** Drizzle ORM with IDatabaseAdapter interface
+- **ORM:** Drizzle ORM 0.45.0 with IDatabaseAdapter interface
 - **Adapters:** PGLite (local development), PostgreSQL (production)
 - **Default:** PGLite for lightweight development
+- **Migrations:** drizzle-kit with automated migration scripts
+- **Migration Testing:** Comprehensive migration tests in `packages/plugin-sql/src/__tests__/migration/`
+
+### Recent Architectural Changes (IMPORTANT)
+
+These recent changes represent critical architectural decisions that must be followed:
+
+#### 1. Process Execution Migration (v1.7.x)
+- **OLD (DEPRECATED):** `execa`, Node.js `child_process` APIs (`execSync`, `spawn`, etc.)
+- **NEW (REQUIRED):** Bun.spawn() API exclusively
+- **Utility Location:** `packages/cli/src/utils/bun-exec.ts`
+- **Available Functions:**
+  - `bunExec()` - Full control over process execution
+  - `bunExecSimple()` - Simple command execution with output
+  - `bunExecInherit()` - Interactive command execution
+  - `commandExists()` - Check if command is available
+- **Rationale:** Better Bun compatibility, improved performance, reduced dependencies
+
+#### 2. Event System Migration (v1.7.x)
+- **OLD (DEPRECATED):** Node.js `EventEmitter`
+- **NEW (REQUIRED):** Bun's native `EventTarget` API with `CustomEvent`
+- **Pattern:**
+  ```typescript
+  // Extend EventTarget instead of EventEmitter
+  class MyClass extends EventTarget {
+    emit(event: string, data: any) {
+      this.dispatchEvent(new CustomEvent(event, { detail: data }));
+    }
+
+    on(event: string, handler: (data: any) => void) {
+      const wrappedHandler = ((e: CustomEvent) => handler(e.detail)) as EventListener;
+      this.addEventListener(event, wrappedHandler);
+    }
+  }
+  ```
+- **Rationale:** EventEmitter has compatibility issues with Bun
+
+#### 3. Build System Standardization
+- **Each package** has a `build.ts` file using shared `build-utils.ts`
+- **Dual builds** for browser + Node.js where needed (e.g., plugin-sql)
+- **TypeScript declarations** compiled separately via `tsc`
+- **CLI Pre-build tasks:** Version generation, template copying
+
+#### 4. Testing Evolution
+- **Moved from mocks to real integrations** in server tests
+- **Increased test coverage** with migration tests in plugin-sql
+- **Standardized timeout:** 60000ms for all tests (configured in bunfig.toml)
 
 ---
 
@@ -537,13 +589,18 @@ SOLANA_PRIVATE_KEY=
 
 ## IMPORTANT FILES & LOCATIONS
 
-### Configuration Files
+### Root Configuration Files
 
-- **`package.json`** - Root monorepo configuration
-- **`turbo.json`** - Turbo build pipeline configuration
-- **`lerna.json`** - Lerna publishing configuration
-- **`tsconfig.json`** - TypeScript configuration
-- **`.cursorrules`** - Cursor IDE development rules
+- **`package.json`** - Root monorepo configuration with workspace definitions
+- **`turbo.json`** - Turbo build pipeline configuration with task dependencies and caching
+- **`lerna.json`** - Lerna 9.0.3 publishing config (version: 1.7.1-alpha.3, branch allowlist)
+- **`tsconfig.json`** - Global TypeScript configuration with path aliases
+- **`bunfig.toml`** - Bun runtime config, test timeout (60000ms), coverage settings
+- **`.cursorrules`** - Cursor IDE development rules (7.5KB)
+- **`.npmrc`** - NPM configuration (prefer offline mode)
+- **`renovate.json`** - Automated dependency updates
+- **`docker-compose.yaml`** - Local development environment
+- **`Dockerfile`** - Production container image
 
 ### Key Source Files
 
@@ -630,8 +687,166 @@ SOLANA_PRIVATE_KEY=
 
 - Check existing documentation in `packages/docs/`
 - Review `.cursorrules` for architectural guidance
+- Review `scripts/dev-instructions.md` for developer context
+- Review `AGENTS.md` for repository guidelines
 - Look at existing patterns in similar packages
 - Test changes thoroughly before considering complete
+
+---
+
+## CI/CD & GITHUB WORKFLOWS
+
+### GitHub Actions Workflows
+
+The repository uses **17 GitHub Actions workflows** for automated testing, building, and deployment:
+
+#### Main Workflows
+- **`.github/workflows/ci.yaml`** - Primary CI pipeline (test, lint, build)
+- **`.github/workflows/pr.yaml`** - Pull request validation
+- **`.github/workflows/release.yaml`** - Release automation
+- **`.github/workflows/image.yaml`** - Docker image building
+
+#### Package-Specific Testing
+- **`.github/workflows/core-package-tests.yaml`** - @elizaos/core unit tests with coverage
+- **`.github/workflows/cli-tests.yml`** - CLI tests (Linux, macOS, Windows)
+- **`.github/workflows/plugin-sql-tests.yaml`** - Database plugin and migration tests
+- **`.github/workflows/client-cypress-tests.yml`** - React client Cypress component/E2E tests
+- **`.github/workflows/tauri-ci.yml`** - Desktop application builds
+
+#### Specialized Workflows
+- **`.github/workflows/tee-build-deploy.yml`** - TEE environment builds
+- **`.github/workflows/codeql.yml`** - Security scanning (CodeQL)
+- **`.github/workflows/claude-code-review.yml`** - AI-powered code review
+- **`.github/workflows/jsdoc-automation.yml`** - Documentation generation
+- **`.github/workflows/generate-readme-translations.yml`** - README translations
+- **`.github/workflows/update-news.yml`** - News/changelog updates
+
+### CI Pipeline Structure (ci.yaml)
+
+```yaml
+jobs:
+  test:
+    - Setup: Node 23, Bun 1.3.4
+    - Create test environment file
+    - Run: cd packages/core && bun test:coverage --timeout 60000
+    - Upload coverage reports
+
+  lint-and-format:
+    - bun run format:check
+    - bun run lint
+
+  build:
+    - bun run build (all packages except app/config)
+```
+
+### Required Environment Variables for CI
+- `OPENAI_API_KEY` - For LLM integration tests
+- `TURBO_TOKEN` - Turbo cache authentication
+- `TURBO_TEAM` - Turbo team identifier
+
+### Commit Message Conventions
+
+Use **Conventional Commits** format:
+- `feat:` - New features
+- `fix:` - Bug fixes
+- `chore:` - Maintenance tasks
+- `docs:` - Documentation changes
+- `test:` - Test additions/changes
+- Optional scope: `fix(server):`, `feat(cli):`, etc.
+- Use `[skip ci]` suffix for docs-only changes
+
+### Pull Request Requirements
+
+Before merging, PRs must:
+1. ✅ Pass all CI checks (tests, lint, build)
+2. ✅ Include clear description and test plan
+3. ✅ Link related issues
+4. ✅ Update relevant documentation
+5. ✅ Include screenshots for UI changes
+6. ✅ Keep changes scoped to one concern
+7. ✅ Target the `develop` branch (not `main`)
+
+---
+
+## BUILD SYSTEM DETAILS
+
+### Turbo Pipeline Configuration
+
+The build system uses **Turbo 2.6.3** for orchestrating parallel builds with intelligent caching:
+
+#### Build Task Dependencies
+```
+build: Depends on ^build (all dependency packages)
+server#build: Depends on client#build + ^build
+start/dev: Persistent tasks, depend on core build
+test: Caches in coverage/ directory
+migrate: Cache disabled (always fresh)
+```
+
+#### Package Build Order
+1. **Core packages** built first (@elizaos/core)
+2. **Plugins and utilities** built in parallel
+3. **Client** built before server (server serves client static files)
+4. **CLI and app** built last
+
+### Build Utilities (build-utils.ts)
+
+Shared build configuration located at `/home/user/BroadcastBot1/build-utils.ts`:
+
+```typescript
+interface ElizaBuildOptions {
+  root?: string;              // Package root directory
+  entrypoints?: string[];     // Entry files to build
+  outdir?: string;            // Output directory (default: dist/)
+  target?: 'node' | 'bun' | 'browser';
+  external?: string[];        // External dependencies
+  sourcemap?: boolean | 'linked' | 'inline' | 'external';
+  minify?: boolean;
+  format?: 'esm' | 'cjs';     // Module format (ESM only)
+  assets?: Array<{ from: string; to: string }>;
+  isCli?: boolean;            // CLI-specific handling
+  generateDts?: boolean;      // Generate .d.ts files
+}
+```
+
+### Build Output Structure
+
+Each package outputs to `dist/` directory:
+```
+packages/*/dist/
+├── index.js              # Main bundle
+├── index.d.ts           # Type declarations
+├── index.js.map         # Source map
+└── [other modules]
+```
+
+---
+
+## EXAMPLES & STANDALONE USAGE
+
+The `examples/` directory contains standalone ElizaOS usage patterns:
+
+- **`standalone.ts`** - Basic agent message processing
+- **`standalone-cli-chat.ts`** - Interactive CLI chat interface
+- **`jobs-api-example.ts`** - Job queue and task management
+- **`jobs-api-client-example.ts`** - API client usage patterns
+- **`generate-text.ts`** - Text generation examples
+- **`test-addagents-auto.ts`** - Multi-agent coordination
+
+### Running Examples
+
+```bash
+cd examples/
+
+# Interactive chat
+OPENAI_API_KEY=your_key bun run standalone-cli-chat.ts
+
+# Basic usage
+OPENAI_API_KEY=your_key bun run standalone.ts
+
+# Job queue example
+bun run jobs-api-example.ts
+```
 
 ---
 
